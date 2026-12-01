@@ -35,7 +35,7 @@ of date. In development the same API is browsable, with request and response sch
 | 429 | Too many attempts: wait (`Retry-After` seconds) |
 | 502 / 503 | File storage or the database is unavailable right now: try again |
 
-## Endpoints (152)
+## Endpoints (191)
 
 Paths are relative to the base address (`/health` is at the server's root).
 
@@ -88,6 +88,8 @@ Paths are relative to the base address (`/health` is at the server's root).
 | GET | `/auth/reset-password/status` | Whether a reset link can still be used: valid, expired, used or invalid. Says nothing about any account. | Public |  |  200 | 30 per 15 min |
 | POST | `/auth/reset-password` | Reset password | Public | `ResetIn` | `TokenOut` 200 | 10 per 15 min |
 | POST | `/auth/change-password` | Returns a fresh token for this device; other devices are signed out. | Signed in | `ChangeIn` | `TokenOut` 200 | 10 per 15 min |
+| POST | `/me/email-verification` | Email a link that confirms this account's address (needed, for example, to accept a System Administrator invitation). Works for 24 hours; asking again makes the older links stop working. | Signed in |  |  202 | 5 per 15 min |
+| POST | `/auth/verify-email` | Confirm an email address with the link's token. Doesn't need to be signed in: holding the link is the proof. It only confirms the address it was sent to, so a link from before an email change does nothing. | Public | `VerifyIn` |  200 | 20 per 15 min |
 
 ### calendar
 
@@ -249,6 +251,48 @@ Paths are relative to the base address (`/health` is at the server's root).
 | GET | `/stories/{sid}/reflections` | List reflections | Signed in |  | list of `ReflectionOut` 200 |  |
 | POST | `/stories/{sid}/reflections` | Anyone who can see a story may reply to it, Viewers included. | Signed in | `ReflectionIn` | `ReflectionOut` 201 |  |
 | DELETE | `/stories/{sid}/reflections/{rid}` | Delete reflection | Signed in |  |  204 |  |
+
+### system administration
+
+| Method | Path | Purpose | Who may call it | Request body | Response | Attempt limit |
+|---|---|---|---|---|---|---|
+| GET | `/system-admin/overview` | The dashboard: platform statistics, a health indicator, and the latest activity the administrator may see. | Signed in |  | `OverviewOut` 200 |  |
+| GET | `/system-admin/trends` | Per day for the last `days` days (UTC): new accounts, new families, sign-ins, failed sign-ins and administrative actions; and how many accounts are in each status now. | Signed in |  | `TrendsOut` 200 |  |
+| GET | `/system-admin/users` | Search by name, email or account id; filter by status and registration date. | Signed in |  | `Page[UserRow]` 200 |  |
+| GET | `/system-admin/users/{uid}` | One account: its family and role there, status, sign-ins and the account's history in the audit log. | Signed in |  | `UserDetail` 200 |  |
+| POST | `/system-admin/users/{uid}/suspend` | The account can't sign in, and is signed out everywhere at once. Nothing it holds is changed or deleted. | Signed in | `ReasonIn` | `UserDetail` 200 |  |
+| POST | `/system-admin/users/{uid}/reactivate` | Lift a suspension or a deactivation (which also cancels the account's scheduled closure). | Signed in |  | `UserDetail` 200 |  |
+| POST | `/system-admin/users/{uid}/deactivate` | Suspend the account and schedule it to close in 30 days, the same closure as when someone closes their own account: profile, messages and settings go then; the family keeps its tree, memories and stories. Until then, /reactivate undoes it completely. | Signed in | `ReasonIn` | `UserDetail` 200 |  |
+| GET | `/system-admin/families` | Search by name or id; filter by status and creation date. | Signed in |  | `Page[FamilyRow]` 200 |  |
+| GET | `/system-admin/families/{fid}` | A family group: its administrators and members (emails only with users.view), how much it holds, and its history in the audit log. Never its memories, stories, records, messages or join code. | Signed in |  | `FamilyDetail` 200 |  |
+| POST | `/system-admin/families/{fid}/suspend` | Nobody in the family can sign in until it is reactivated; everyone is signed out at once. Nothing is deleted, and its members, roles and content stay exactly as they are. | Signed in | `ReasonIn` | `FamilyDetail` 200 |  |
+| POST | `/system-admin/families/{fid}/reactivate` | Reactivate family | Signed in |  | `FamilyDetail` 200 |  |
+| GET | `/system-admin/audit-logs` | Newest first. `action` matches exactly or as a prefix ("user" finds user.suspend, user.reactivate…). | Signed in |  | `Page[EventOut]` 200 |  |
+| GET | `/system-admin/audit-logs/actions` | Every action recorded so far, for the filter. | Signed in |  | list of `str` 200 |  |
+| GET | `/system-admin/audit-logs/{eid}` | Read audit | Signed in |  | `EventOut` 200 |  |
+| GET | `/system-admin/security/summary` | Sign-in monitoring for the last `hours`. Sign-in tokens are stateless, so there is no list of open sessions: recent_sign_ins shows the sign-ins whose token hasn't expired yet (ACCESS_TOKEN_MINUTES). | Signed in |  | `SecurityOut` 200 |  |
+| GET | `/system-admin/security/events` | Sign-ins, refused sign-ins, refused access to system administration and invitation attempts. Administrative changes are in the audit log (audit.view). | Signed in |  | `Page[EventOut]` 200 |  |
+| GET | `/system-admin/health` | Each part checked now, not assumed: the database answers (and how fast), its schema is at the code's migration, email can be sent, and uploads have somewhere to go. Never shows addresses, keys or passwords. | Signed in |  | `HealthOut` 200 |  |
+| GET | `/system-admin/permissions` | Every permission an administrator can be given, and what it allows. | Signed in |  | list of `PermissionOut` 200 |  |
+| GET | `/system-admin/administrators` | The owner first, then administrators by appointment date. Revoked ones only with include_revoked. | Signed in |  | list of `AdminOut` 200 |  |
+| PATCH | `/system-admin/administrators/{uid}` | Change permissions | Signed in | `PermissionsIn` | `AdminOut` 200 |  |
+| POST | `/system-admin/administrators/{uid}/suspend` | Pause someone's administrator access (their ordinary account keeps working). Undo with /reactivate. | Signed in | `ReasonIn` | `AdminOut` 200 |  |
+| POST | `/system-admin/administrators/{uid}/reactivate` | Reactivate admin | Signed in |  | `AdminOut` 200 |  |
+| POST | `/system-admin/administrators/{uid}/revoke` | Take away administrator access for good (they keep their ordinary account). Takes effect on their next request. The record stays, for the history; giving access again needs a new invitation. | Signed in | `ReasonIn` | `AdminOut` 200 |  |
+| GET | `/system-admin/invitations` | List invitations | Signed in |  | list of `InvitationOut` 200 |  |
+| POST | `/system-admin/invitations` | Invite someone by email. The answer holds the link once (only a hash of its token is kept); it is also emailed when this server can send email. | Signed in | `InvitationIn` | `InvitationOut` 201 |  |
+| POST | `/system-admin/invitations/{iid}/revoke` | The link stops working at once. | Signed in |  | `InvitationOut` 200 |  |
+| GET | `/admin-invitations/lookup` | Public, for whoever holds the link: who it is for and whether it can still be accepted. | Public |  | `InvitationInfo` 200 | 20 per 15 min |
+| POST | `/admin-invitations/accept` | Become a System Administrator. Needs the link's token, to be signed in with the invited address, and that address to be confirmed. Every attempt is written to the audit log. | Signed in | `AcceptIn` | `AdminOut` 200 | 10 per 15 min |
+| GET | `/system-admin/settings` | Read settings | Signed in |  | `SettingsOut` 200 |  |
+| PATCH | `/system-admin/settings` | Every change is written to the audit log with its old and new value. Maintenance mode never locks out System Administrators: they keep full access, and signing in keeps working for everyone. | Signed in | `SettingsIn` | `SettingsOut` 200 |  |
+| GET | `/platform/status` | Public: what the web app needs before anyone signs in (name, whether accounts can be created, maintenance, languages). Nothing else about the platform. | Public |  | `PlatformStatus` 200 |  |
+| GET | `/system-admin/announcements` | List announcements | Signed in |  | list of `AnnouncementOut` 200 |  |
+| POST | `/system-admin/announcements` | Starts as a draft: nobody sees it until it is published. | Signed in | `AnnouncementIn` | `AnnouncementOut` 201 |  |
+| PATCH | `/system-admin/announcements/{aid}` | Update announcement | Signed in | `AnnouncementPatch` | `AnnouncementOut` 200 |  |
+| POST | `/system-admin/announcements/{aid}/publish` | Shown to everyone from its start time (at once when it has none) until its end time. | Signed in |  | `AnnouncementOut` 200 |  |
+| POST | `/system-admin/announcements/{aid}/archive` | Stops showing it. Kept, for the record. | Signed in |  | `AnnouncementOut` 200 |  |
+| GET | `/announcements` | Platform announcements shown now, newest first: for every signed-in member, in every family. These come from the FamilyRoots administrators, unlike notifications (the bell), which come from one's own family. | Signed in |  | list of `PublicAnnouncement` 200 |  |
 
 ### timeline
 

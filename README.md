@@ -93,7 +93,8 @@ sign-ins are signed tokens that stop working when the password changes. Photos a
 and reach the browser only through short-lived signed links. Sign-in, sign-up and reset attempts are limited per
 visitor. The web app runs under a strict Content-Security-Policy. A production API refuses to start with unsafe
 settings (sample keys, SQLite, unencrypted database, out-of-date schema…) and refuses the sample accounts. Details,
-and what remains open: [AUDIT.md](AUDIT.md).
+and what remains open: [AUDIT.md](AUDIT.md). Platform-wide administration (separate from each family's) has its own
+owner, permission model and audit log: [docs/SYSTEM_ADMINISTRATION.md](docs/SYSTEM_ADMINISTRATION.md).
 
 ## Screens
 
@@ -112,6 +113,7 @@ and what remains open: [AUDIT.md](AUDIT.md).
 | **Privacy & Consent** | `#/privacy` | Who sees each kind of information (with a "what a cousin sees" preview), protections for under-18s, consent records, access log, download or delete your data |
 | Settings & Accessibility | `#/settings` | Theme, accent, text size, Easy-to-Read, motion, language, sound/vibration, read-aloud speed, tour, install |
 | Sign in / Join | `#/auth` | Sign in, create account, join with a family code |
+| **System Administration** | `#/system-admin` | For the people who run the platform (owner and appointed administrators, by permission): statistics, accounts, families, administrators, audit log, security, announcements, settings, health. See [docs/SYSTEM_ADMINISTRATION.md](docs/SYSTEM_ADMINISTRATION.md) |
 
 ## Project layout
 
@@ -131,6 +133,8 @@ src/
   lib/useServerSync.js   keeps the store in step with the server while signed in
   lib/StoreProvider.jsx, lib/store.js        the archive state, undo/redo, kinship helpers
   lib/SessionProvider.jsx, lib/session.js    who is signed in; sign-in, sign-out
+  lib/PlatformProvider.jsx, lib/platform.js  platform status (maintenance, languages) and announcements
+  lib/sysadminApi.js     the System Administration API calls
   lib/deviceData.js      what an account leaves on the device, and clearing it on sign-out or account change
   lib/useDraft.js        autosaved form drafts
   lib/audioStore.js      recordings in IndexedDB until they are uploaded
@@ -139,10 +143,11 @@ src/
   lib/i18n*.js           English, French, Kinyarwanda, Swahili
   components/            shared UI (ui.jsx: Button, Card, Field…), Layout (sidebar, top bar), Modal, Toasts, Tour…
   dialogs/               shared dialogs (invite, add person, add memory, message)
-  views/                 one file per screen; views/public/ the public pages; views/messages/ the chat parts
+  views/                 one file per screen; views/public/ the public pages; views/messages/ the chat parts;
+                         views/sysadmin/ the System Administration console
   test/                  Vitest tests
 backend/                 the API: see backend/README.md
-docs/                    API.md (generated), STORAGE.md, DATA_MIGRATION.md
+docs/                    API.md (generated), STORAGE.md, DATA_MIGRATION.md, SYSTEM_ADMINISTRATION.md
 .github/workflows/ci.yml checks on every push
 ```
 

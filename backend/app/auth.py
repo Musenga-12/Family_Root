@@ -91,7 +91,19 @@ def user_from_token(token: str, db: Session) -> User | None:
         return None
     if user.password_changed_at and payload.get("iat", 0) < int(user.password_changed_at.timestamp()):
         return None  # signed in before the password was changed (e.g. on a lost phone)
+    if suspension(db, user):  # suspended by a System Administrator: at once, on every device
+        return None
     return user
+
+
+def suspension(db: Session, user: User) -> str | None:
+    """Why this account can't be used, when a System Administrator suspended it or its whole family; else None."""
+    from app.models import Family
+
+    if user.suspended_at:
+        return "account"
+    family = db.get(Family, user.family_id)
+    return "family" if family and family.suspended_at else None
 
 
 RESET_MINUTES = 60

@@ -43,7 +43,9 @@ app/
   config.py      settings from .env
   db.py          engine + get_session
   models.py      tables (field names match src/data.js)
-  auth.py        password hashing, JWT, get_current_user, require_role
+  auth.py        password hashing, JWT, get_current_user, require_role, suspension checks
+  platform.py    System Administration: permissions, require_platform, audit(), settings, maintenance mode,
+                 provision_owner (docs/SYSTEM_ADMINISTRATION.md)
   routers/
     auth.py      /auth/register, /auth/login, /auth/family-code/verify, /me
     people.py    /people (tree + directory)
@@ -60,6 +62,9 @@ app/
     overview.py  /overview, /polls, /prompts, /mood
     notifications.py  /notifications (the bell) and notify(), used by the other routers
     suggestions.py    /people/{id}/suggestions, /suggestions ("Suggest a correction")
+    sysadmin.py           /system-admin: overview, trends, users, families, audit log, security, health
+    sysadmin_admins.py    /system-admin/administrators, /permissions, /invitations; /admin-invitations (accept)
+    sysadmin_platform.py  /system-admin/settings, /system-admin/announcements; /platform/status, /announcements
   realtime.py    /ws live updates for open chats
   visibility.py  who can see "All Family Branches" / "Immediate Family" / "Only Me (draft)" items
   ratelimit.py   attempt limits on sign-in, sign-up and password reset; visitor addresses behind a proxy
@@ -70,6 +75,7 @@ migrations/      Alembic migrations (the only way the production schema changes)
 scripts/
   check_database.py          read-only report on the configured database (migration, row counts, sample accounts)
   check_client_ip.py         after deploying: is TRUSTED_PROXY_HOPS right? (DEPLOY.md, section 7)
+  provision_owner.py         make an account the platform's original owner (preview first; the only way)
   api_reference.py           writes docs/API.md from the routes
   live_sync_check.py         the React app against a throwaway server (CI)
   retire_sample_accounts.py  remove the sample accounts' access on a database (preview first; reversible)
@@ -215,7 +221,8 @@ Changing the schema:
 Never edit a migration that has already been applied somewhere; add a new one instead.
 
 **Migrations so far:** `0001` the baseline schema; `0002` links each founder of an empty tree to a first person in
-it (data); `0003` removes rights from Supabase's API roles, and does nothing on any other PostgreSQL (Neon). The
+it (data); `0003` removes rights from Supabase's API roles, and does nothing on any other PostgreSQL (Neon); `0004`
+adds System Administration (new tables and nullable columns only; docs/SYSTEM_ADMINISTRATION.md). The
 existing Supabase database was at `0003` when last checked (read-only, before this work); moving its data to Neon,
 after checking it again: docs/DATA_MIGRATION.md.
 

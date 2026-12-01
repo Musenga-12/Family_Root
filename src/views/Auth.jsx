@@ -53,12 +53,14 @@ function RoleGrid({ role, onPick }) {
   );
 }
 
-/** `join` = { code, family } after a family code was checked; `invite` = { token, family_name, name, email } from an invitation link. */
-function CreateAccount({ onEnter, onPending, setTab, join, invite }) {
+/** `join` = { code, family } after a family code was checked; `invite` = { token, family_name, name, email } from an invitation link.
+ *  `adminInvite` = { token, email }: someone invited to be a System Administrator making the ordinary account they need
+ *  first (it never makes them an administrator; they accept the invitation afterwards). */
+function CreateAccount({ onEnter, onPending, setTab, join, invite, adminInvite }) {
   const { setEasy } = useStore();
   const { signIn } = useSession();
   const t = useT();
-  const [f, setF] = useState(() => ({ name: invite?.name || "", email: invite?.email || "", pass: "", easy: true, trust: false, relation: "", family: "" }));
+  const [f, setF] = useState(() => ({ name: invite?.name || "", email: invite?.email || adminInvite?.email || "", pass: "", easy: true, trust: false, relation: "", family: "" }));
   const [role, setRole] = useState("elder");
   const [errors, setErrors] = useState({});
   // Starting a new family archive (on a server, with no invitation or family code): it can be named now.
@@ -86,6 +88,7 @@ function CreateAccount({ onEnter, onPending, setTab, join, invite }) {
         name, email, password: f.pass, easy_mode: f.easy,
         ...(invite ? { invite_token: invite.token } : join ? { family_code: join.code, relation: f.relation.trim() || null }
           : f.family.trim() ? { family_name: f.family.trim() } : {}),
+        ...(adminInvite ? { admin_invite_token: adminInvite.token } : {}),
       });
       if (r.status === "pending") { onPending(r.family_name); return; }
       const me = await signIn(r.access_token);
@@ -415,8 +418,9 @@ export default function Auth({ mode }) {
   const t = useT();
   const resetToken = connected ? params.get("token") || params.get("reset") : null;
   const inviteToken = connected ? params.get("invite") : null;
+  const adminInvite = connected && params.get("admin_invite") ? { token: params.get("admin_invite"), email: params.get("email") || "" } : null;
   const resetting = mode === "reset" || !!resetToken;
-  const [tabState, setTabState] = useState(inviteToken ? "create" : connected ? "signin" : "create");
+  const [tabState, setTabState] = useState(inviteToken || adminInvite ? "create" : connected ? "signin" : "create");
   const tab = mode && TAB_PATH[mode] ? mode : tabState;
   const [join, setJoin] = useState(null);
   const [invite, setInvite] = useState(null);
@@ -447,7 +451,11 @@ export default function Auth({ mode }) {
 
   // Already signed in (and not here to reset a password): straight into the archive.
   // Signing in or up lands here too, as soon as the account loads: unfinished welcome steps come first.
-  if (status === "signedIn" && !resetting) return <Navigate to={me?.onboarding_done === false ? "/welcome" : location.state?.from || "/overview"} replace />;
+  // Someone who came to accept an administrator invitation goes back to it first; the welcome steps wait.
+  if (status === "signedIn" && !resetting) {
+    const back = adminInvite && location.state?.from;
+    return <Navigate to={back || (me?.onboarding_done === false ? "/welcome" : location.state?.from || "/overview")} replace />;
+  }
 
   // A public page: the site header and footer, outside the signed-in app shell (no sidebar, quick actions or tour).
   return (
@@ -501,7 +509,7 @@ export default function Auth({ mode }) {
               <div id="authPanel" role="tabpanel" aria-labelledby={`authTab-${tab}`}>
                 {tab === "signin" && <SignIn onEnter={enter} />}
                 {/* Re-created when an invitation arrives, so its name and email are filled in. */}
-                {tab === "create" && <CreateAccount key={invite?.token || "new"} onEnter={enter} onPending={(family) => setPending({ family, mode })} setTab={setTab} join={join} invite={invite} />}
+                {tab === "create" && <CreateAccount key={invite?.token || "new"} onEnter={enter} onPending={(family) => setPending({ family, mode })} setTab={setTab} join={join} invite={invite} adminInvite={adminInvite} />}
                 {tab === "code" && <FamilyCode onAccepted={(j) => { setJoin(j); setTab("create"); }} />}
               </div>
             </>

@@ -6,6 +6,7 @@ import "./assets/fonts/fonts.css";
 import { ModalProvider } from "./components/Modal";
 import { ToastProvider } from "./components/Toasts";
 import "./index.css";
+import { PlatformProvider } from "./lib/PlatformProvider";
 import { SessionProvider } from "./lib/SessionProvider";
 import { StoreProvider } from "./lib/StoreProvider";
 
@@ -15,11 +16,13 @@ createRoot(document.getElementById("root")).render(
     <HashRouter>
       <StoreProvider>
         <SessionProvider>
-          <ToastProvider>
-            <ModalProvider>
-              <App />
-            </ModalProvider>
-          </ToastProvider>
+          <PlatformProvider>
+            <ToastProvider>
+              <ModalProvider>
+                <App />
+              </ModalProvider>
+            </ToastProvider>
+          </PlatformProvider>
         </SessionProvider>
       </StoreProvider>
     </HashRouter>

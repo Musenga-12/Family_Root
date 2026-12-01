@@ -129,7 +129,7 @@ def test_production_does_not_start_on_the_wrong_schema(client, monkeypatch, curr
     changed = []
     monkeypatch.setattr(db, "SQLITE", False)
     monkeypatch.setattr(db.SQLModel.metadata, "create_all", lambda *a, **k: changed.append("create_all"))
-    monkeypatch.setattr(db, "migration_status", lambda: (current, "0003"))
+    monkeypatch.setattr(db, "migration_status", lambda: (current, "0004"))
     monkeypatch.setattr(settings, "environment", "production")
     with pytest.raises(RuntimeError, match="alembic upgrade head"):
         db.create_db()
@@ -141,7 +141,7 @@ def test_production_starts_on_the_current_schema(client, monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(db, "SQLITE", False)
-    monkeypatch.setattr(db, "migration_status", lambda: ("0003", "0003"))
+    monkeypatch.setattr(db, "migration_status", lambda: ("0004", "0004"))
     monkeypatch.setattr(settings, "environment", "production")
     db.create_db()
 
@@ -150,7 +150,7 @@ def test_migration_status_reads_the_database(client):
     from app.db import migration_status
 
     current, head = migration_status()
-    assert head == "0003"
+    assert head == "0004"
     if engine.dialect.name == "sqlite":
         assert current is None  # the SQLite test database is built from models.py, never stamped
     else:
@@ -166,7 +166,7 @@ postgres_only = pytest.mark.skipif(engine.dialect.name != "postgresql", reason="
 def test_postgres_schema_built_by_the_migrations_matches_the_models(client):
     with engine.connect() as conn:
         assert compare_metadata(MigrationContext.configure(conn), SQLModel.metadata) == []
-        assert MigrationContext.configure(conn).get_current_revision() == "0003"
+        assert MigrationContext.configure(conn).get_current_revision() == "0004"
 
 
 @postgres_only
@@ -179,5 +179,31 @@ def test_postgres_migrations_go_down_and_up_again_keeping_the_data(client):
     command.downgrade(cfg, "0001")
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
-        assert MigrationContext.configure(conn).get_current_revision() == "0003"
+        assert MigrationContext.configure(conn).get_current_revision() == "0004"
         assert conn.execute(text("SELECT count(*) FROM person")).scalar() == people
+
+
+def test_system_administration_migration_keeps_existing_data(migrate):
+    """0004 on a database with families and accounts: every row stays as it was, nobody is suspended or an
+    administrator, no email counts as confirmed, and it goes down and up again."""
+    engine, run = migrate
+    run("upgrade", "0003")
+    with engine.begin() as conn:
+        add(conn, "family", id=1, name="F", code="FAM-1001", created_at="2026-11-01 00:00:00")
+        account(conn, 1, 1, "Ada Ross")
+        account(conn, 2, 1, "Ben Ross", role="Viewer", removed=True)
+        before = conn.execute(text('SELECT id, email, role, removed_at FROM "user" ORDER BY id')).all()
+    run("upgrade", "0004")
+    with engine.connect() as conn:
+        assert conn.execute(text('SELECT id, email, role, removed_at FROM "user" ORDER BY id')).all() == before
+        assert conn.execute(text('SELECT suspended_at, email_verified_at, suspended_by FROM "user"')).all() == [(None, None, None)] * 2
+        assert conn.execute(text("SELECT suspended_at FROM family")).all() == [(None,)]
+        for table in ("platform_admin", "admin_invitation", "audit_event", "system_setting", "announcement", "email_verification"):
+            assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0
+        assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    run("downgrade", "0003")
+    run("upgrade", "0004")
+    with engine.connect() as conn:
+        assert conn.execute(text('SELECT id, email, role, removed_at FROM "user" ORDER BY id')).all() == before
+        diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), SQLModel.metadata)
+        assert diff == [], diff

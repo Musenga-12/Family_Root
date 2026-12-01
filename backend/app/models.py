@@ -2,6 +2,7 @@
 import secrets
 from datetime import datetime, timezone
 
+from sqlalchemy import Index, text
 from sqlmodel import JSON, Column, Field, SQLModel
 
 
@@ -23,6 +24,12 @@ class Family(SQLModel, table=True):
     name: str
     code: str = Field(unique=True, index=True)  # invite code shown on the Auth screen, e.g. MCK-8294
     created_at: datetime = Field(default_factory=now)
+    # Suspended by a System Administrator: nobody in the family can sign in until it is reactivated. Nothing is deleted.
+    suspended_at: datetime | None = None
+    # A user id, deliberately without a foreign key: user.family_id already points here, and a second link back would
+    # make the two tables depend on each other. Who did it is also kept in the audit log.
+    suspended_by: int | None = None
+    suspension_reason: str | None = None
 
 
 class User(SQLModel, table=True):
@@ -40,6 +47,11 @@ class User(SQLModel, table=True):
     removed_at: datetime | None = None  # access removed by an Admin; can't sign in
     deletion_requested_at: datetime | None = None  # account closes 30 days later unless cancelled
     password_changed_at: datetime | None = None  # sign-in tokens issued before this stop working
+    email_verified_at: datetime | None = None  # set by the "confirm your email" link; cleared when the email changes
+    # Suspended by a System Administrator (platform level, unlike removed_at, which is the family's own decision).
+    suspended_at: datetime | None = None
+    suspended_by: int | None = Field(default=None, foreign_key="user.id")
+    suspension_reason: str | None = None
 
 
 class PersonBase(SQLModel):
@@ -515,3 +527,100 @@ class Album(AlbumBase, table=True):
     family_id: int = Field(foreign_key="family.id", index=True)
     items: list[str] = Field(default_factory=list, sa_column=Column(JSON))  # memory ids, in order
     created_at: datetime = Field(default_factory=now)
+
+
+# ---------- System administration (the whole platform, not one family) ----------
+# Platform roles are kept apart from family roles (User.role): being a family's Admin never gives any of these.
+
+class PlatformAdmin(SQLModel, table=True):
+    """A System Administrator. The original owner is made only by scripts/provision_owner.py, never through the API;
+    at most one row may have is_owner (a partial unique index). Rows are kept after revocation, for the history."""
+    __tablename__ = "platform_admin"
+    __table_args__ = (Index("uq_platform_admin_one_owner", "is_owner", unique=True,
+                            sqlite_where=text("is_owner = 1"), postgresql_where=text("is_owner")),)
+    user_id: int = Field(foreign_key="user.id", primary_key=True)
+    is_owner: bool = False
+    permissions: list[str] = Field(default_factory=list, sa_column=Column(JSON))  # ignored for the owner, who has all
+    status: str = Field(default="active", index=True)  # active | suspended | revoked
+    appointed_by: int | None = Field(default=None, foreign_key="user.id")
+    appointed_at: datetime = Field(default_factory=now)
+    updated_at: datetime = Field(default_factory=now)
+    suspended_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class AdminInvitation(SQLModel, table=True):
+    """An invitation to become a System Administrator. Only a hash of the token is stored; it works once, until it
+    expires, for the one email address it was sent to, and only after that address has been confirmed."""
+    __tablename__ = "admin_invitation"
+    id: str = Field(default_factory=lambda: new_id("ai"), primary_key=True)
+    email: str = Field(index=True)
+    token_hash: str = Field(unique=True, index=True)
+    permissions: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    invited_by: int = Field(foreign_key="user.id")
+    created_at: datetime = Field(default_factory=now)
+    expires_at: datetime
+    accepted_at: datetime | None = None
+    accepted_by: int | None = Field(default=None, foreign_key="user.id")
+    revoked_at: datetime | None = None
+    revoked_by: int | None = Field(default=None, foreign_key="user.id")
+
+
+class AuditEvent(SQLModel, table=True):
+    """One entry in the platform's audit log: administrative actions, sign-ins and security events. Never changed or
+    deleted by the app (on PostgreSQL a trigger refuses it too). Never holds passwords, tokens or message content.
+    actor_user_id has no foreign key on purpose: the log must outlive, and never block, any change to accounts."""
+    __tablename__ = "audit_event"
+    id: str = Field(default_factory=lambda: new_id("ev"), primary_key=True)
+    at: datetime = Field(default_factory=now, index=True)
+    category: str = Field(index=True)  # admin | security | auth
+    action: str = Field(index=True)  # e.g. user.suspend, admin.invite, auth.login_failed
+    result: str = "success"  # success | failure | denied
+    actor_user_id: int | None = Field(default=None, index=True)
+    actor_name: str | None = None  # as it was at the time
+    actor_role: str | None = None  # owner | administrator | member | anonymous
+    resource_type: str | None = Field(default=None, index=True)  # user | family | administrator | invitation | setting | announcement
+    resource_id: str | None = Field(default=None, index=True)
+    ip: str | None = None
+    details: dict = Field(default_factory=dict, sa_column=Column(JSON))
+
+
+class SystemSetting(SQLModel, table=True):
+    """Platform settings an administrator may change (app/platform.py: SETTINGS). Secrets and infrastructure stay in
+    the deployment's environment variables and are never stored here."""
+    __tablename__ = "system_setting"
+    key: str = Field(primary_key=True)
+    value: dict = Field(default_factory=dict, sa_column=Column(JSON))  # {"v": <value>}
+    updated_by: int | None = Field(default=None, foreign_key="user.id")
+    updated_at: datetime = Field(default_factory=now)
+
+
+ANNOUNCEMENT_KINDS = ("general", "maintenance", "feature", "security")
+
+
+class Announcement(SQLModel, table=True):
+    """A notice to everyone on the platform, shown as a banner in the app. Not a family notification (the bell)."""
+    id: str = Field(default_factory=lambda: new_id("an"), primary_key=True)
+    title: str
+    body: str
+    kind: str = "general"
+    status: str = Field(default="draft", index=True)  # draft | published | archived
+    starts_at: datetime | None = None  # published but not yet shown: scheduled
+    ends_at: datetime | None = None
+    created_by: int = Field(foreign_key="user.id")
+    updated_by: int | None = Field(default=None, foreign_key="user.id")
+    created_at: datetime = Field(default_factory=now)
+    updated_at: datetime = Field(default_factory=now)
+    published_at: datetime | None = None
+    archived_at: datetime | None = None
+
+
+class EmailVerification(SQLModel, table=True):
+    """A "confirm your email" link. Like PasswordReset, only a hash is stored; it confirms only the address it was sent
+    to, so changing the email in between makes it useless."""
+    __tablename__ = "email_verification"
+    token_hash: str = Field(primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    email: str
+    expires_at: datetime
+    used_at: datetime | None = None

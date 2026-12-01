@@ -117,3 +117,19 @@ def invitation(name: str, email: str, family: str, inviter: str, link: str) -> E
                  html=_layout(title, f"{inviter} invited you to the family archive.", [escape(x) for x in lines],
                               ("Accept the invitation", link), escape(note)),
                  text=_text(title, lines, ("Accept the invitation", link), note))
+
+
+def admin_invitation(email: str, inviter: str, link: str, days: int) -> Email:
+    """An invitation to help run the FamilyRoots platform as a System Administrator."""
+    title = f"{inviter} invited you to help run FamilyRoots"
+    lines = ["Hello,",
+             f"{inviter} has invited {email} to become a System Administrator of FamilyRoots, with the permissions chosen "
+             "for you.",
+             "Open the link, sign in (or create an account) with this same email address, confirm the address if asked, "
+             f"then accept. The link works once, for {days} days."]
+    note = "Not expecting this? You can ignore this email; nothing changes unless you accept."
+    return Email(to=email, subject=f"{inviter} invited you to become a FamilyRoots System Administrator",
+                 tags={"kind": "admin-invitation"},
+                 html=_layout(title, "An invitation to become a System Administrator.", [escape(x) for x in lines],
+                              ("Review the invitation", link), escape(note)),
+                 text=_text(title, lines, ("Review the invitation", link), note))

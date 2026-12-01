@@ -42,6 +42,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.platform import settings_cache  # noqa: E402
 from app.ratelimit import limiter  # noqa: E402
 
 assert settings.database_url_direct == "", "tests must never migrate the real database"
@@ -109,6 +110,7 @@ def client():
         shutil.copy(TEMPLATE, DB)
     shutil.rmtree(UPLOADS, ignore_errors=True)
     limiter.reset()
+    settings_cache.clear()  # platform settings cached from the previous test's database
     with TestClient(app) as c:  # runs start-up (create_db, closing due accounts) like the real server
         yield c
     engine.dispose()

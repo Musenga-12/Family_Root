@@ -3,6 +3,7 @@ import { Suspense, lazy } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import RequireSession, { Loading } from "./components/RequireSession";
+import { RequirePermission, RequirePlatformAdmin } from "./views/sysadmin/guards";
 import { useSession } from "./lib/session";
 
 const About = lazy(() => import("./views/public/About"));
@@ -29,6 +30,32 @@ const Terms = lazy(() => import("./views/public/Legal").then((m) => ({ default: 
 const Timeline = lazy(() => import("./views/Timeline"));
 const Tree = lazy(() => import("./views/Tree"));
 const Welcome = lazy(() => import("./views/Welcome"));
+const VerifyEmail = lazy(() => import("./views/VerifyEmail"));
+// System Administration: the whole platform, separate from each family's Administration screen.
+const SystemAdminLayout = lazy(() => import("./views/sysadmin/SystemAdminLayout"));
+const AcceptInvitation = lazy(() => import("./views/sysadmin/AcceptInvitation"));
+const SaOverview = lazy(() => import("./views/sysadmin/Overview"));
+const SaUsers = lazy(() => import("./views/sysadmin/Users").then((m) => ({ default: m.Users })));
+const SaUser = lazy(() => import("./views/sysadmin/Users").then((m) => ({ default: m.UserDetail })));
+const SaFamilies = lazy(() => import("./views/sysadmin/Families").then((m) => ({ default: m.Families })));
+const SaFamily = lazy(() => import("./views/sysadmin/Families").then((m) => ({ default: m.FamilyDetail })));
+const SaAdministrators = lazy(() => import("./views/sysadmin/Administrators"));
+const SaPermissions = lazy(() => import("./views/sysadmin/Permissions"));
+const SaAuditLogs = lazy(() => import("./views/sysadmin/AuditLogs"));
+const SaSecurity = lazy(() => import("./views/sysadmin/Security"));
+const SaAnnouncements = lazy(() => import("./views/sysadmin/Announcements"));
+const SaSettings = lazy(() => import("./views/sysadmin/Settings"));
+const SaHealth = lazy(() => import("./views/sysadmin/Health"));
+
+/** [path, page, permission] under /system-admin. The server checks the same permission on every request. */
+const SA_PAGES = [
+  ["users", SaUsers, "users.view"], ["users/:userId", SaUser, "users.view"],
+  ["families", SaFamilies, "families.view"], ["families/:familyId", SaFamily, "families.view"],
+  ["administrators", SaAdministrators, "admins.manage"], ["permissions", SaPermissions, null],
+  ["audit-logs", SaAuditLogs, "audit.view"], ["security", SaSecurity, "security.view"],
+  ["announcements", SaAnnouncements, "announcements.manage"], ["settings", SaSettings, "settings.manage"],
+  ["health", SaHealth, "health.view"],
+];
 
 const loading = <Loading />;
 
@@ -60,6 +87,9 @@ export default function App() {
         <Route path="/forgot-password" element={<Auth mode="forgot" />} />
         <Route path="/reset-password" element={<Auth mode="reset" />} />
         <Route path="/auth" element={<Auth />} />
+        {/* From emails: confirming an address, and an invitation to become a System Administrator. */}
+        <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/system-admin/accept" element={<AcceptInvitation />} />
         {/* Welcome steps after creating an account: signed in, but outside the app shell. */}
         <Route path="/welcome" element={<RequireSession archive={false}><Welcome /></RequireSession>} />
         <Route path="/onboarding" element={<Navigate to="/welcome" replace />} />
@@ -80,6 +110,12 @@ export default function App() {
         <Route path="/messages" element={<Messages />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/privacy" element={<Privacy />} />
+      </Route>
+      {/* System Administration: signed in (without the family archive) and a System Administrator; otherwise "not found". */}
+      <Route path="/system-admin" element={<RequireSession archive={false}><RequirePlatformAdmin><Suspense fallback={loading}><SystemAdminLayout /></Suspense></RequirePlatformAdmin></RequireSession>}>
+        <Route index element={<RequirePermission perm="dashboard.view"><SaOverview /></RequirePermission>} />
+        {SA_PAGES.map(([path, Page, perm]) => <Route key={path} path={path} element={<RequirePermission perm={perm}><Page /></RequirePermission>} />)}
+        <Route path="*" element={<RequirePermission perm="dashboard.view"><SaOverview /></RequirePermission>} />
       </Route>
       <Route path="*" element={<Unknown />} />
     </Routes>

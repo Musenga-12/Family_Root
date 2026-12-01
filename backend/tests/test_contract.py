@@ -15,7 +15,8 @@ from app.main import app
 from app.models import User
 from helpers import API, PASSWORD, bearer, login
 
-ME_KEYS = {"id", "name", "email", "role", "family_id", "family_name", "person_id", "easy_mode", "family_code", "onboarding_done"}
+ME_KEYS = {"id", "name", "email", "role", "family_id", "family_name", "person_id", "easy_mode", "family_code", "onboarding_done",
+           "email_verified", "platform"}
 
 
 def test_frontend_sign_in_contracts(client):

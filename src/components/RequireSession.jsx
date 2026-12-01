@@ -3,8 +3,10 @@
    Also takes someone with unfinished welcome steps back to them, once per visit. */
 import { Navigate, useLocation } from "react-router-dom";
 import { useT } from "../lib/i18n";
+import { usePlatform } from "../lib/platform";
 import { useSession, welcomeSeen } from "../lib/session";
 import { useStore } from "../lib/store";
+import { MaintenanceScreen } from "./Announcements";
 import { Button, Icon } from "./ui";
 
 export function Loading({ label }) {
@@ -29,6 +31,7 @@ function Problem({ title, error, onRetry }) {
 export default function RequireSession({ children, archive = true }) {
   const { status, me, error, retry } = useSession();
   const { server } = useStore();
+  const { status: platform } = usePlatform();
   const location = useLocation();
   const t = useT();
   // Unfinished welcome steps come first, once per visit (see welcomeSeen in session.js).
@@ -37,6 +40,8 @@ export default function RequireSession({ children, archive = true }) {
   }
   if (status === "demo") return children;
   if (status === "signedIn") {
+    // Maintenance mode: members wait; System Administrators keep working (the server applies the same rule).
+    if (platform?.maintenance?.enabled && !me?.platform) return <MaintenanceScreen />;
     // `archive={false}` (the welcome steps) only needs the account, not the whole archive.
     if (!archive || (server.source === "server" && server.archive.status === "ready")) return children;
     if (server.archive.status === "error") return <Problem title={t("sync.loadFailed")} error={server.archive.error} onRetry={server.retry} />;

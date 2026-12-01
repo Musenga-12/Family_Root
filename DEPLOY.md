@@ -68,7 +68,7 @@ $env:DATABASE_URL = "<Neon DIRECT connection string>"
 $env:DATABASE_URL_DIRECT = "<Neon DIRECT connection string>"
 python -m alembic upgrade 0001 --sql | more   # optional: read the tables' SQL first (0002 needs data, so not offline)
 python -m alembic upgrade head                # a new, empty database: builds every table
-python -m alembic current                     # 0003 (head)
+python -m alembic current                     # 0004 (head)
 python -m alembic check                       # "No new upgrade operations detected."
 Remove-Item Env:DATABASE_URL, Env:DATABASE_URL_DIRECT
 ```
@@ -178,6 +178,11 @@ own address can't sign in for 5 minutes after step 1; no account is affected.
 9. Sign out: the drafts you typed are gone from the device; sign in again: everything on the server is still there.
 10. Email: with no domain yet, "Forgot password?" shows the Admin reset link steps, and an Admin's **Reset link** lets
     you choose a new password. With email configured, the email arrives and its link works.
+
+11. **System Administration:** create the owner's own account in the app, then run
+    `python scripts/provision_owner.py <owner email> --apply` (Render → Shell). Signed in as the owner, **System
+    Administration** is in the account menu and its Audit log shows *Owner provision*. A family Admin's account doesn't
+    see it, and `#/system-admin` shows "not found" to them. Details: docs/SYSTEM_ADMINISTRATION.md.
 
 `backend/scripts/check_database.py` (read-only) shows the migration, row counts and whether sample accounts exist;
 `backend/scripts/live_sync_check.py` runs the app against a throwaway server (CI runs it on every push).

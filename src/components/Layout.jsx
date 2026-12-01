@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ME } from "../data";
 import AddMemoryDialog from "../dialogs/AddMemoryDialog";
+import { AnnouncementBanner } from "./Announcements";
 import AddPersonDialog from "../dialogs/AddPersonDialog";
 import InviteDialog from "../dialogs/InviteDialog";
 import { notificationApi } from "../lib/api";
@@ -545,6 +546,8 @@ function Topbar({ menuOpen, menuRef, onMenu, onPalette, onTour, speech }) {
         <MenuItem icon="badge" onClick={() => navigate(account ? "/settings" : `/tree?person=${ME}`)}>{t("menu.profile")}</MenuItem>
         {account && <MenuItem icon="checklist" onClick={() => navigate("/welcome")}>{t("gs.resume")}</MenuItem>}
         <MenuItem icon="tune" onClick={() => navigate("/settings")}>{t("menu.settings")}</MenuItem>
+        {/* Only for System Administrators; the server checks again on every request. */}
+        {session.me?.platform && <MenuItem icon="shield_person" onClick={() => navigate("/system-admin")}>{t("menu.systemAdmin")}</MenuItem>}
         <MenuItem icon="keyboard" hint="?" onClick={() => open(<ShortcutsDialog />)}>{t("menu.shortcuts")}</MenuItem>
         <MenuItem icon="history" onClick={() => open(<HistoryDialog />)}>{t("history.title")}</MenuItem>
         <MenuItem icon="tour" onClick={onTour}>{t("tour.restart")}</MenuItem>
@@ -764,6 +767,7 @@ export default function Layout({ children }) {
             onTour={() => { navigate("/overview"); setTour(true); }} />
           <OfflineBanner />
           <TrialBanner />
+          <AnnouncementBanner />
           <ServerSync route={route} />
           <main id="main" ref={mainRef} tabIndex={-1} className="w-full max-w-350 min-w-0 flex-1 p-4 pb-24 outline-none sm:px-7 sm:pt-5">
             <Breadcrumbs route={route} />

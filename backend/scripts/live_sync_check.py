@@ -1,4 +1,6 @@
 """End-to-end check of the React app's family-server sync (src/test/sync.live.test.jsx) against this backend.
+Also runs other live tests given on the command line, e.g. src/test/sysadmin.live.test.jsx (System Administration):
+the sample Admin mary@example.com is made the platform owner for it, the way scripts/provision_owner.py does.
 
 Starts the API on a throwaway copy of the sample family (a temporary SQLite file and upload folder, deleted afterwards;
 backend/.env and its database are never used), runs the live test with Vitest, then stops. Run from backend/:
@@ -44,6 +46,13 @@ assert settings.database_url.endswith("live.db"), "the live check must never use
 
 def main() -> int:
     seed.main()
+    from sqlmodel import Session
+
+    from app.db import engine
+    from app.platform import provision_owner
+
+    with Session(engine) as db:
+        provision_owner(db, "mary@example.com")
     server = uvicorn.Server(uvicorn.Config("app.main:app", host="127.0.0.1", port=PORT, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

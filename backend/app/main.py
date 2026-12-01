@@ -15,6 +15,7 @@ from sqlmodel import Session
 from app import realtime
 from app.config import API_PREFIX, check_settings, settings
 from app.db import create_db, engine
+from app.platform import maintenance_blocks, monitor
 from app.routers import (
     admin,
     albums,
@@ -28,6 +29,9 @@ from app.routers import (
     privacy,
     stories,
     suggestions,
+    sysadmin,
+    sysadmin_admins,
+    sysadmin_platform,
     threads,
     timeline,
     uploads,
@@ -144,6 +148,7 @@ async def integrity_error(request: Request, exc: IntegrityError):
 
 @app.exception_handler(OperationalError)
 async def database_unavailable(request: Request, exc: OperationalError):
+    monitor.error(request.url.path)
     log.error("Database error on %s %s", request.method, request.url.path, exc_info=exc)
     return JSONResponse({"detail": "The family archive is busy or unavailable right now. Please try again in a moment."},
                         status_code=503)
@@ -151,6 +156,7 @@ async def database_unavailable(request: Request, exc: OperationalError):
 
 @app.exception_handler(Exception)
 async def unexpected_error(request: Request, exc: Exception):
+    monitor.error(request.url.path)  # counted for the System health page (the path only, never the query)
     log.error("Unexpected error on %s %s", request.method, request.url.path, exc_info=exc)
     return JSONResponse({"detail": "Something went wrong on the server. Please try again."}, status_code=500)
 
@@ -162,6 +168,29 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "no-referrer")  # file links carry a token in the address
     response.headers.setdefault("X-Frame-Options", "DENY")
     return response
+
+
+def _maintenance_check(path: str, token: str | None) -> str | None:
+    with Session(engine) as db:
+        return maintenance_blocks(db, path, token)
+
+
+@app.middleware("http")
+async def maintenance_mode(request: Request, call_next):
+    """While a System Administrator has turned maintenance mode on, ordinary API calls answer 503 with the message.
+    Signing in, the account, the platform's status and system administration stay open, and System Administrators keep
+    full access, so the owner can never be locked out. Added before CORS, so the browser can read the answer."""
+    path = request.url.path
+    if request.method != "OPTIONS" and path.startswith(API_PREFIX + "/"):
+        auth = request.headers.get("authorization", "")
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else None
+        try:
+            message = await run_in_threadpool(_maintenance_check, path.removeprefix(API_PREFIX), token)
+        except OperationalError:
+            message = None  # the database is down: let the request through to report that itself
+        if message:
+            return JSONResponse({"detail": message, "maintenance": True}, status_code=503, headers={"Retry-After": "300"})
+    return await call_next(request)
 
 
 def allowed_origins() -> list[str]:
@@ -203,6 +232,9 @@ app.include_router(overview.router, prefix=API)
 app.include_router(notifications.router, prefix=API)
 app.include_router(suggestions.router, prefix=API)
 app.include_router(realtime.router, prefix=API)
+app.include_router(sysadmin.router, prefix=API)
+app.include_router(sysadmin_admins.router, prefix=API)
+app.include_router(sysadmin_platform.router, prefix=API)
 
 
 @app.get("/health", tags=["health"])
@@ -214,4 +246,5 @@ def health():
     except Exception:
         log.exception("Health check: database unavailable")
         return JSONResponse({"status": "error", "database": "error"}, status_code=503)
+    monitor.ok()
     return {"status": "ok", "database": "ok"}
