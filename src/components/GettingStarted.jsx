@@ -28,7 +28,7 @@ function Step({ done, title, detail, action }) {
   return (
     <li className={cx("flex flex-wrap items-start gap-3 rounded-2xl border p-4 sm:flex-nowrap", done ? "border-transparent bg-surface-2" : "border-line bg-surface")}>
       <span className={cx("grid size-9 shrink-0 place-items-center rounded-full", done ? "bg-pine-700 text-white dark:bg-mint dark:text-pine-900" : "border-2 border-dashed border-line text-muted")}>
-        <Icon name={done ? "check" : "radio_button_unchecked"} size="sm" />
+        {done ? <Icon name="check" size="sm" /> : <span aria-hidden="true" className="size-2.5 rounded-full border border-current" />}
       </span>
       <div className="min-w-0 flex-1">
         <strong className={cx("block", done && "text-muted")}>{title}</strong>
