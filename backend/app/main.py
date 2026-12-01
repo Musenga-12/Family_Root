@@ -1,10 +1,12 @@
 """FamilyRoots API. Run from the backend folder: fastapi dev app/main.py  →  docs at http://localhost:8000/docs"""
+import asyncio
 import logging
 import re
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -53,7 +55,8 @@ check_settings(settings)  # stops a production server with unsafe settings befor
 
 
 def warn_about_sample_accounts(db: Session) -> None:
-    """seed.py's demo accounts share a published password. On a production server they would let anyone in."""
+    """seed.py's sample accounts share a published password. A production server refuses them at sign-in
+    (app/auth.py), but they and their sample family don't belong in a real family's database."""
     if not settings.production:
         return
     from sqlmodel import select
@@ -61,8 +64,28 @@ def warn_about_sample_accounts(db: Session) -> None:
     from app.models import User
     sample = db.exec(select(User.email).where(User.email.like("%@example.com"), User.removed_at == None)).all()  # noqa: E711
     if sample:
-        log.warning("%d sample account(s) from seed.py (e.g. %s) can sign in with the published demo password. "
-                    "Remove the sample family from the production database before inviting real families.", len(sample), sample[0])
+        log.warning("%d sample account(s) from seed.py (e.g. %s) are in this database. They can't sign in here, but remove "
+                    "the sample family (scripts/retire_sample_accounts.py) before inviting real families.", len(sample), sample[0])
+
+
+CLOSE_ACCOUNTS_EVERY = 6 * 60 * 60  # seconds
+
+
+def close_due_accounts_now() -> int:
+    with Session(engine) as db:
+        return privacy.close_due_accounts(db)
+
+
+async def keep_closing_due_accounts(every: float = CLOSE_ACCOUNTS_EVERY) -> None:
+    """Accounts whose 30-day notice has run out are closed while the server runs, not only when it starts: a server
+    can run for weeks between deploys. One server process (see realtime.py), so this runs in one place."""
+    while True:
+        await asyncio.sleep(every)
+        try:
+            if n := await run_in_threadpool(close_due_accounts_now):
+                log.info("Closed %d account(s) whose 30-day notice had run out.", n)
+        except Exception:
+            log.exception("Closing due accounts failed; trying again in %d hours", every // 3600)
 
 
 @asynccontextmanager
@@ -71,7 +94,13 @@ async def lifespan(_: FastAPI):
     with Session(engine) as db:
         privacy.close_due_accounts(db)  # accounts whose 30-day notice has run out
         warn_about_sample_accounts(db)
-    yield
+    task = asyncio.create_task(keep_closing_due_accounts())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 DOCS_INTRO = """
@@ -138,17 +167,23 @@ async def security_headers(request: Request, call_next):
 def allowed_origins() -> list[str]:
     """FRONTEND_ORIGIN and EXTRA_ORIGINS. "localhost" and "127.0.0.1" are the same computer but different origins to a
     browser, so each is allowed together with its twin; otherwise opening the app the other way looks like a dead server."""
-    origins = [settings.frontend_origin, *[o.strip() for o in settings.extra_origins.split(",") if o.strip()]]
+    origins = settings.origins()
     twins = [o.replace("://localhost", "://127.0.0.1") if "://localhost" in o else o.replace("://127.0.0.1", "://localhost") for o in origins]
-    return list(dict.fromkeys(o.rstrip("/") for o in origins + twins))
+    return list(dict.fromkeys(origins + twins))
 
+
+# Only what the React app uses (src/lib/api.js): a bearer token, never cookies, so no credentials; JSON or multipart
+# bodies; and these methods. Browsers refuse anything else from the allowed origins too.
+CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+CORS_HEADERS = ["Authorization", "Content-Type"]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins(),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=CORS_METHODS,
+    allow_headers=CORS_HEADERS,
+    max_age=600,  # browsers may reuse a preflight answer for 10 minutes
 )
 
 API = API_PREFIX
