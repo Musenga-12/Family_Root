@@ -32,6 +32,7 @@ os.environ.update(
     FRONTEND_ORIGIN="http://localhost:5173",
     API_BASE_URL=f"http://127.0.0.1:{PORT}",
     RATE_LIMIT_ENABLED="false",
+    EMAIL_PROVIDER="console",  # never real mail through backend/.env's provider: links go to the log
 )
 os.chdir(BACKEND)
 sys.path.insert(0, str(BACKEND))
